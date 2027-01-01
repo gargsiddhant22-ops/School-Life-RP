@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>School Life RP — Version 3</title>
+<style>
+:root{--purple:#7655a8;--ink:#272238;--panel:rgba(255,255,255,.96)}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Arial,sans-serif;color:var(--ink);overflow:hidden;background:#b9d9ee}
+#game{position:fixed;inset:0}
+canvas{display:block;touch-action:none}
+.panel{background:var(--panel);border:1px solid #ded5ee;border-radius:15px;padding:11px;box-shadow:0 7px 24px #24143b24}
+button{border:0;border-radius:10px;background:var(--purple);color:white;padding:9px 12px;font-weight:750;font-size:13px;touch-action:manipulation;cursor:pointer}
+button.secondary{background:#eee8f7;color:#51377e}
+#topbar{position:fixed;top:7px;left:7px;right:7px;display:flex;justify-content:space-between;gap:7px;pointer-events:none}
+#topbar>*{pointer-events:auto}
+#brand{font-weight:850;color:#51377e}
+#status{font-size:11px;font-weight:700}
+#roleScreen{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:15px;background:#e5d9f2ef;pointer-events:auto}
+#roleCard{width:min(440px,100%);text-align:center}
+h1{margin:4px 0;color:#503777}
+.roles{display:flex;gap:9px}
+.roles button{flex:1;padding:14px 7px;font-size:16px;min-height:54px}
+#hud{position:fixed;top:58px;left:7px;width:min(255px,53vw);font-size:12px;line-height:1.4}
+#actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+#actions button{font-size:10px;padding:7px}
+#chat{position:fixed;right:7px;top:58px;width:min(285px,43vw);display:flex;flex-direction:column;gap:5px;max-height:40vh}
+#messages{overflow:auto;max-height:19vh;display:flex;flex-direction:column;gap:4px;font-size:11px}
+.msg{background:#f1edf7;border-radius:8px;padding:5px;overflow-wrap:anywhere}
+.msg b{color:#62458d}
+#chatForm{display:flex;gap:4px}
+#chatInput{min-width:0;flex:1;border:1px solid #d6cbe5;border-radius:8px;padding:7px;font:inherit}
+#mobile{position:fixed;bottom:10px;left:10px;right:10px;display:none;justify-content:space-between;align-items:end;pointer-events:none}
+#stick{width:108px;height:108px;border-radius:50%;background:#ffffff75;border:2px solid white;position:relative;pointer-events:auto;touch-action:none}
+#knob{position:absolute;width:44px;height:44px;border-radius:50%;background:#7655a8bb;left:30px;top:30px}
+#mobileButtons{display:flex;gap:7px;align-items:end;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end;max-width:230px}
+#mobileButtons button{min-width:58px;height:56px}
+#jump{border-radius:50%;width:62px!important;height:62px!important}
+#cameraHelp{position:fixed;bottom:125px;right:8px;font-size:10px;background:#ffffffdc;padding:6px 8px;border-radius:8px}
+#toast{position:fixed;z-index:101;top:48%;left:50%;transform:translate(-50%,-50%);display:none;background:#30243fee;color:white;padding:12px 17px;border-radius:12px;text-align:center;font-weight:750;max-width:85vw}
+#interaction{position:fixed;left:50%;bottom:135px;transform:translateX(-50%);display:none;z-index:4}
+#modal{position:fixed;inset:0;z-index:110;display:none;place-items:center;background:#21173588;padding:14px}
+#modalCard{width:min(420px,100%);max-height:85vh;overflow:auto}
+#modalCard h2{margin:2px 0 10px;color:#563d80}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee}
+select,input[type=text]{border:1px solid #d7cce5;border-radius:8px;padding:8px;font:inherit;max-width:100%}
+@media(max-width:650px){
+#chat{top:auto;bottom:140px;right:7px;width:47vw;max-height:27vh}
+#messages{max-height:10vh}
+#hud{top:58px;width:49vw}
+#interaction{bottom:135px}
+#cameraHelp{bottom:125px;left:10px;right:auto}
+}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="topbar">
+<div class="panel" id="brand">🏫 School Life RP <small style="font-size:10px;color:#8b7c9c">VERSION 3</small></div>
+<div class="panel" id="status">Choose your role</div>
+</div>
+<div id="hud" class="panel" style="display:none">
+<b id="roleLabel">Student</b> · <span id="location">School yard</span>
+<div id="task">Explore the school!</div>
+<div id="actions">
+<button id="rulesBtn">📋 Rules</button>
+<button id="reportBtn" class="secondary">⚖️ Report</button>
+<button id="disciplineBtn" class="secondary" style="display:none">📝 Discipline</button>
+<button id="principalBtn" class="secondary">👨‍💼 Principal</button>
+<button id="leaveTeacherBtn" class="secondary" style="display:none">🚪 Leave teacher role</button>
+</div>
+<div id="consequence" style="margin-top:6px;color:#67468e;font-weight:750"></div>
+</div>
+<div id="chat" class="panel" style="display:none">
+<b>💬 School chat <small style="font-size:10px;color:#8a7a9c">(local preview)</small></b>
+<div id="messages"><div class="msg"><b>SchoolBot:</b> Welcome! Keep chat friendly.</div></div>
+<form id="chatForm">
+<input id="chatInput" maxlength="140" placeholder="Say something…" autocomplete="off">
+<button>Send</button>
+</form>
+<small style="color:#766b7c">Local demo only. Online chat needs server-side moderation.</small>
+</div>
+<div id="mobile">
+<div id="stick"><div id="knob"></div></div>
+<div id="mobileButtons">
+<button id="interact">INTERACT</button>
+<button id="jump">JUMP</button>
+<button id="run">RUN: OFF</button>
+</div>
+</div>
+<div id="cameraHelp">Drag the open screen to look around · Pinch to zoom</div>
+<div id="interaction"><button id="nearButton">INTERACT</button></div>
+<div id="toast"></div>
+<div id="roleScreen">
+<div id="roleCard" class="panel">
+<div style="font-size:40px">🏫</div>
+<h1>School Life RP</h1>
+<p>Choose your role. Only one teacher is available in this local preview. If the teacher leaves, the role becomes available again.</p>
+<div class="roles">
+<button id="studentChoice" type="button">🎒 Student</button>
+<button id="teacherChoice" type="button">👩‍🏫 Teacher</button>
+</div>
+<p style="font-size:11px;color:#766b7c">Local prototype: role availability is simulated on this device. Online servers will need server-side role control.</p>
+</div>
+</div>
+<div id="modal"><div id="modalCard" class="panel"></div></div>
+  const item=document.createElement("div");
+  item.className="msg";
+
+  const name=document.createElement("b");
+  name.textContent=role+": ";
+
+  item.append(name,document.createTextNode(message));
+
+  $("messages").appendChild(item);
+  $("messages").scrollTop=$("messages").scrollHeight;
+  input.value="";
+});
+
+$("modal").addEventListener("click",e=>{
+  if(e.target===$("modal"))closeModal();
+});
+
+// Joystick controls
+let stickActive=false;
+
+$("stick").addEventListener("pointerdown",e=>{
+  stickActive=true;
+  $("stick").setPointerCapture(e.pointerId);
+  updateStick(e);
+});
+
+$("stick").addEventListener("pointermove",e=>{
+  if(stickActive)updateStick(e);
+});
+
+$("stick").addEventListener("pointerup",resetStick);
+$("stick").addEventListener("pointercancel",resetStick);
+
+function updateStick(e){
+  const rect=$("stick").getBoundingClientRect();
+
+  const cx=rect.left+rect.width/2;
+  const cy=rect.top+rect.height/2;
+
+  let x=(e.clientX-cx)/45;
+  let z=(e.clientY-cy)/45;
+
+  const len=Math.hypot(x,z);
+
+  if(len>1){
+    x/=len;
+    z/=len;
+  }
+
+  joystick.x=x;
+  joystick.z=z;
+
+  $("knob").style.transform=
+    `translate(${x*30}px,${z*30}px)`;
+}
+
+function resetStick(){
+  stickActive=false;
+  joystick={x:0,z:0};
+  $("knob").style.transform="translate(0,0)";
+}
+
+// Finish
+</script>
+</body>
+</html>
