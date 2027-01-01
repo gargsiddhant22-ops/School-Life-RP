@@ -1,1 +1,1651 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>School Life RP V5</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:Arial,sans-serif;background:#a9d5ed;color:#302742}
+button,select,input,textarea{font:inherit}
+button{border:0;border-radius:10px;padding:11px 14px;background:#7655a8;color:white;font-weight:bold;cursor:pointer}
+button:active{transform:scale(.97)}
+#game{position:fixed;inset:0}
+#game canvas{display:block;width:100%;height:100%;touch-action:none}
+#topbar{position:fixed;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;gap:8px;pointer-events:none;z-index:4}
+#topbar>*{pointer-events:auto}
+.panel{background:#ffffffed;border-radius:12px;padding:10px;box-shadow:0 4px 15px #0002}
+#hud{position:fixed;top:60px;left:8px;width:230px;display:none;z-index:4}
+#actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+#actions button{font-size:11px;padding:8px}
+#roleScreen{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:15px;background:linear-gradient(140deg,#e8ddfa,#d9edf8)}
+#roleCard{width:min(440px,100%);padding:25px;text-align:center;background:white;border-radius:20px;box-shadow:0 8px 30px #0002}
+#roleCard h1{color:#503777;margin-bottom:8px}
+.roles{display:flex;gap:10px}
+.roles button{flex:1;min-height:55px}
+#teacherSubjects{display:none;margin-top:15px}
+#teacherSubjects select{width:100%;padding:12px;border-radius:9px;border:1px solid #ccc;margin-bottom:10px}
+#mobile{position:fixed;bottom:15px;left:15px;right:15px;display:none;justify-content:space-between;align-items:end;z-index:5;pointer-events:none}
+#stick{width:105px;height:105px;border-radius:50%;background:#ffffffa8;border:2px solid #7655a8;touch-action:none;pointer-events:auto;position:relative}
+#stick:after{content:"";position:absolute;width:35px;height:35px;border-radius:50%;background:#7655a8;left:33px;top:33px}
+#mobileButtons{display:flex;flex-direction:column;gap:7px;pointer-events:auto}
+#modal{position:fixed;inset:0;z-index:20;display:none;place-items:center;padding:15px;background:#0008}
+#modalCard{width:min(460px,100%);max-height:82vh;overflow:auto;background:white;border-radius:16px;padding:17px}
+#modalCard input,#modalCard textarea{width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;margin:5px 0}
+#toast{position:fixed;bottom:130px;left:50%;transform:translateX(-50%);display:none;z-index:30;background:#302742;color:white;padding:12px 18px;border-radius:10px;max-width:90%;text-align:center}
+@media(pointer:coarse){#mobile{display:flex}}
+@media(max-width:500px){#hud{width:195px}#actions button{font-size:10px}#topbar{font-size:12px}}
+</style>
+</head>
+<body>
+
+<div id="game"></div>
+
+<div id="topbar">
+ <div class="panel">🏫 <b>School Life RP</b></div>
+ <div class="panel" id="status">Choose your role</div>
+</div>
+
+<div id="hud" class="panel">
+ <b id="roleLabel">Student</b>
+ <p id="locationLabel">School entrance</p>
+ <div id="actions">
+  <button id="mapBtn">Map</button>
+  <button id="avatarBtn">Avatar</button>
+  <button id="timetableBtn">Timetable</button>
+  <button id="interactBtn">Interact</button>
+  <button id="chatBtn">Chat</button>
+ </div>
+</div>
+
+<div id="mobile">
+ <div id="stick"></div>
+ <div id="mobileButtons">
+  <button id="jumpButton">Jump</button>
+  <button id="runButton">Run</button>
+  <button id="interactButton">Interact</button>
+ </div>
+</div>
+
+<div id="toast"></div>
+<div id="modal"><div id="modalCard"></div></div>
+
+<div id="roleScreen">
+ <div id="roleCard">
+  <div style="font-size:48px">🏫</div>
+  <h1>School Life RP</h1>
+  <p>Welcome to your new school life!</p>
+  <p>Choose your role:</p>
+  <div class="roles">
+   <button id="studentButton">🎒 Student</button>
+   <button id="teacherButton">📚 Teacher</button>
+  </div>
+  <div id="teacherSubjects">
+   <p>Choose your teaching subject:</p>
+   <select id="subjectSelect">
+    <option value="">Select subject</option>
+    <option>Mathematics</option>
+    <option>Science</option>
+    <option>English</option>
+    <option>Social Studies</option>
+    <option>Physical Education</option>
+    <option>Computer</option>
+    <option>Art</option>
+   </select>
+   <button id="confirmTeacher">Enter as Teacher</button>
+  </div>
+ </div>
+</div>
+
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+
+const $ = id => document.getElementById(id);
+
+let scene, camera, renderer, clock;
+let player, playerParts = {};
+let role = "Student";
+let subject = "";
+let started = false;
+let yaw = 0;
+let pitch = 0.18;
+let cameraDistance = 6;
+let velocityY = 0;
+let grounded = true;
+let moveX = 0;
+let moveZ = 0;
+let running = false;
+let nearbyObject = null;
+
+const keys = {};
+const objects = [];
+const colliders = [];
+const teacherSlots = {};
+
+const timetable = [
+ ["8:00 - 8:45","Mathematics"],
+ ["8:45 - 9:30","Science"],
+ ["9:30 - 10:15","English"],
+ ["10:15 - 10:35","BREAK"],
+ ["10:35 - 11:20","Social Studies"],
+ ["11:20 - 12:05","Computer"],
+ ["12:05 - 12:45","LUNCH"],
+ ["12:45 - 1:30","Art"],
+ ["1:30 - 2:15","Physical Education"]
+];
+
+function toast(message){
+ const el = $("toast");
+ el.textContent = message;
+ el.style.display = "block";
+ clearTimeout(toast.timer);
+ toast.timer = setTimeout(()=>el.style.display="none",2300);
+}
+
+function openModal(content){
+ $("modalCard").innerHTML = content;
+ $("modal").style.display = "grid";
+}
+
+function closeModal(){
+ $("modal").style.display = "none";
+}
+
+function addBox(name,x,y,z,w,h,d,color,solid=true){
+ const mesh = new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),
+  new THREE.MeshStandardMaterial({color,roughness:.8})
+ );
+ mesh.position.set(x,y,z);
+ mesh.castShadow = true;
+ mesh.receiveShadow = true;
+ mesh.userData.name = name;
+ scene.add(mesh);
+ if(solid) colliders.push({x,z,w,d});
+ return mesh;
+}
+
+function addFloor(x,z,w,d,color){
+ const mesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(w,d),
+  new THREE.MeshStandardMaterial({color,roughness:.9})
+ );
+ mesh.rotation.x = -Math.PI/2;
+ mesh.position.set(x,0,z);
+ mesh.receiveShadow = true;
+ scene.add(mesh);
+ return mesh;
+}
+
+function addTree(x,z){
+ const trunk = new THREE.Mesh(
+  new THREE.CylinderGeometry(.18,.24,1.8,10),
+  new THREE.MeshStandardMaterial({color:0x80502e})
+ );
+ trunk.position.set(x,.9,z);
+ trunk.castShadow = true;
+ scene.add(trunk);
+
+ const leaves = new THREE.Mesh(
+  new THREE.SphereGeometry(1.1,12,12),
+  new THREE.MeshStandardMaterial({color:0x348b49})
+ );
+ leaves.position.set(x,2.3,z);
+ leaves.castShadow = true;
+ scene.add(leaves);
+}
+
+function createPlayer(){
+ player = new THREE.Group();
+
+ const purple = new THREE.MeshStandardMaterial({color:0x7655a8});
+ const skin = new THREE.MeshStandardMaterial({color:0xe8b991});
+ const trousers = new THREE.MeshStandardMaterial({color:0x303d5b});
+
+ function part(name,geometry,material,x,y,z){
+  const mesh = new THREE.Mesh(geometry,material);
+  mesh.position.set(x,y,z);
+  mesh.castShadow = true;
+  player.add(mesh);
+  playerParts[name] = mesh;
+ }
+
+ part("body",new THREE.BoxGeometry(.65,.9,.35),purple,0,1.15,0);
+ part("head",new THREE.SphereGeometry(.28,16,16),skin,0,1.85,0);
+ part("leftArm",new THREE.BoxGeometry(.2,.7,.2),skin,-.45,1.15,0);
+ part("rightArm",new THREE.BoxGeometry(.2,.7,.2),skin,.45,1.15,0);
+ part("leftLeg",new THREE.BoxGeometry(.23,.7,.25),trousers,-.18,.45,0);
+ part("rightLeg",new THREE.BoxGeometry(.23,.7,.25),trousers,.18,.45,0);
+
+ player.position.set(0,0,5);
+ scene.add(player);
+}
+
+function buildStarterWorld(){
+ // Large outdoor school grounds
+ addFloor(0,0,110,110,0x78b879);
+
+ // Main entrance path
+ addFloor(0,5,12,35,0xbdb9b1);
+
+ // School entrance building placeholder
+ addBox("Entrance building",0,2,-12,28,4,2,0xe8e1d6);
+ addBox("Entrance roof",0,4.2,-12,30,.35,3,0x7655a8);
+ addBox("Entrance sign",0,3.4,-13.1,8,.8,.15,0x7655a8,false);
+
+ // Garden areas
+ for(const [x,z] of [[-18,5],[18,5],[-22,-18],[22,-18],[-20,20],[20,20]]){
+  addTree(x,z);
+ }
+
+ // Benches
+ for(const x of [-8,8]){
+  addBox("Bench seat",x,.55,2,2,.15,.65,0x9b704b);
+  addBox("Bench back",x,1,2.25,2,.8,.15,0x9b704b,false);
+  objects.push({name:"Bench",x,z:2,type:"bench"});
+ }
+
+ objects.push({name:"School entrance",x:0,z:-8,type:"entrance"});
+ objects.push({name:"School grounds",x:0,z:12,type:"grounds"});
+}
+
+function init3D(){
+ scene = new THREE.Scene();
+ scene.background = new THREE.Color(0xa9d5ed);
+ scene.fog = new THREE.Fog(0xa9d5ed,45,115);
+
+ camera = new THREE.PerspectiveCamera(
+  70,window.innerWidth/window.innerHeight,.1,200
+ );
+
+ renderer = new THREE.WebGLRenderer({antialias:true});
+ renderer.setSize(window.innerWidth,window.innerHeight);
+ renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+ renderer.shadowMap.enabled = true;
+ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+ $("game").appendChild(renderer.domElement);
+
+ scene.add(new THREE.HemisphereLight(0xffffff,0x72805b,2));
+
+ const sun = new THREE.DirectionalLight(0xffffff,2.2);
+ sun.position.set(-15,25,12);
+ sun.castShadow = true;
+ sun.shadow.mapSize.set(2048,2048);
+ scene.add(sun);
+
+ clock = new THREE.Clock();
+
+ buildStarterWorld();
+ createPlayer();
+ setupCameraControls();
+
+ window.addEventListener("resize",resizeGame);
+ animate();
+}
+
+function resizeGame(){
+ if(!camera || !renderer)return;
+ camera.aspect = window.innerWidth/window.innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(window.innerWidth,window.innerHeight);
+}
+
+function collides(x,z){
+ return colliders.some(c=>
+  Math.abs(x-c.x)<c.w/2+.35 &&
+  Math.abs(z-c.z)<c.d/2+.35
+ );
+}
+
+function updatePlayer(delta){
+ let x = moveX;
+ let z = moveZ;
+
+ if(keys["w"]||keys["arrowup"])z -= 1;
+ if(keys["s"]||keys["arrowdown"])z += 1;
+ if(keys["a"]||keys["arrowleft"])x -= 1;
+ if(keys["d"]||keys["arrowright"])x += 1;
+
+ const length = Math.hypot(x,z);
+ if(length>1){x/=length;z/=length}
+
+ const speed = running?7:4;
+ const dx = (x*Math.cos(yaw)+z*Math.sin(yaw))*speed*delta;
+ const dz = (-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*delta;
+
+ const nextX = player.position.x+dx;
+ const nextZ = player.position.z+dz;
+
+ if(!collides(nextX,player.position.z))player.position.x=nextX;
+ if(!collides(player.position.x,nextZ))player.position.z=nextZ;
+
+ velocityY -= 18*delta;
+ player.position.y += velocityY*delta;
+
+ if(player.position.y<=0){
+  player.position.y=0;
+  velocityY=0;
+  grounded=true;
+ }
+
+ const moving = length>.05;
+ const swing = moving?Math.sin(performance.now()*.012)*.65:0;
+
+ playerParts.leftArm.rotation.x = swing;
+ playerParts.rightArm.rotation.x = -swing;
+ playerParts.leftLeg.rotation.x = -swing;
+ playerParts.rightLeg.rotation.x = swing;
+
+ if(moving)player.rotation.y = Math.atan2(dx,dz);
+
+ findNearbyObject();
+}
+
+function updateCamera(){
+ const target = new THREE.Vector3(
+  player.position.x,
+  player.position.y+1.4,
+  player.position.z
+ );
+
+ const horizontal = Math.cos(pitch)*cameraDistance;
+ const vertical = Math.sin(pitch)*cameraDistance;
+
+ camera.position.set(
+  target.x+Math.sin(yaw)*horizontal,
+  target.y+vertical,
+  target.z+Math.cos(yaw)*horizontal
+ );
+ camera.lookAt(target);
+}
+
+function findNearbyObject(){
+ nearbyObject = null;
+ let closest = 3.5;
+
+ for(const obj of objects){
+  const distance = Math.hypot(
+   player.position.x-obj.x,
+   player.position.z-obj.z
+  );
+
+  if(distance<closest){
+   closest=distance;
+   nearbyObject=obj;
+  }
+ }
+
+ $("locationLabel").textContent =
+  nearbyObject?nearbyObject.name:"School grounds";
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ if(!renderer)return;
+
+ const delta = Math.min(clock.getDelta(),.04);
+
+ if(started){
+  updatePlayer(delta);
+  updateCamera();
+ }
+
+ renderer.render(scene,camera);
+}
+
+function setupCameraControls(){
+ const canvas = renderer.domElement;
+ let dragging = false;
+ let lastX = 0;
+ let lastY = 0;
+ let activePointer = null;
+
+ canvas.addEventListener("pointerdown",e=>{
+  if(e.pointerType==="mouse" && e.button!==0)return;
+  dragging=true;
+  activePointer=e.pointerId;
+  lastX=e.clientX;
+  lastY=e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+ });
+
+ canvas.addEventListener("pointermove",e=>{
+  if(!dragging || e.pointerId!==activePointer)return;
+
+  const dx=e.clientX-lastX;
+  const dy=e.clientY-lastY;
+
+  yaw -= dx*.005;
+  pitch=THREE.MathUtils.clamp(pitch-dy*.004,-.65,.75);
+
+  lastX=e.clientX;
+  lastY=e.clientY;
+ });
+
+ function stopDrag(e){
+  if(e.pointerId!==activePointer)return;
+  dragging=false;
+  activePointer=null;
+ }
+
+ canvas.addEventListener("pointerup",stopDrag);
+ canvas.addEventListener("pointercancel",stopDrag);
+}
+
+function enterGame(selectedRole,selectedSubject=""){
+ if(started)return;
+
+ role=selectedRole;
+ subject=selectedSubject;
+ started=true;
+
+ $("roleScreen").style.display="none";
+ $("hud").style.display="block";
+ $("roleLabel").textContent=role+(subject?" — "+subject:"");
+ $("status").textContent="Playing as "+role;
+
+ init3D();
+ toast("Welcome to School Life RP!");
+}
+
+$("studentButton").addEventListener("click",()=>{
+ enterGame("Student");
+});
+
+$("teacherButton").addEventListener("click",()=>{
+ $("teacherSubjects").style.display="block";
+});
+
+$("confirmTeacher").addEventListener("click",()=>{
+ const selected=$("subjectSelect").value;
+ if(!selected){toast("Please choose a subject!");return}
+ if(teacherSlots[selected]){
+  toast("That subject already has a teacher in this session!");
+  return;
+ }
+ teacherSlots[selected]=true;
+ enterGame("Teacher",selected);
+});
+
+// Keyboard controls
+window.addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(e.code==="Space"&&started&&grounded){
+  velocityY=7;
+  grounded=false;
+ }
+});
+
+window.addEventListener("keyup",e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+// Mobile joystick
+const stick=$("stick");
+let stickPointer=null;
+
+stick.addEventListener("pointerdown",e=>{
+ stickPointer=e.pointerId;
+ stick.setPointerCapture(e.pointerId);
+ updateStick(e);
+});
+
+stick.addEventListener("pointermove",e=>{
+ if(e.pointerId===stickPointer)updateStick(e);
+});
+
+function updateStick(e){
+ const rect=stick.getBoundingClientRect();
+ const cx=rect.left+rect.width/2;
+ const cy=rect.top+rect.height/2;
+ moveX=THREE.MathUtils.clamp((e.clientX-cx)/40,-1,1);
+ moveZ=THREE.MathUtils.clamp((e.clientY-cy)/40,-1,1);
+}
+
+function resetStick(e){
+ if(e.pointerId!==stickPointer)return;
+ stickPointer=null;
+ moveX=0;
+ moveZ=0;
+}
+
+stick.addEventListener("pointerup",resetStick);
+stick.addEventListener("pointercancel",resetStick);
+
+$("jumpButton").addEventListener("click",()=>{
+ if(started&&grounded){
+  velocityY=7;
+  grounded=false;
+ }
+});
+
+$("runButton").addEventListener("pointerdown",()=>running=true);
+$("runButton").addEventListener("pointerup",()=>running=false);
+$("runButton").addEventListener("pointerleave",()=>running=false);
+
+function interact(){
+ if(!nearbyObject){
+  toast("Move closer to something first!");
+  return;
+ }
+
+ if(nearbyObject.type==="entrance"){
+  toast("Welcome to School Life RP!");
+ }else if(nearbyObject.type==="bench"){
+  toast("You found a school bench.");
+ }else{
+  toast("You are exploring the school grounds.");
+ }
+}
+
+$("interactBtn").addEventListener("click",interact);
+$("interactButton").addEventListener("click",interact);
+
+$("mapBtn").addEventListener("click",()=>{
+ openModal(`
+  <h2>🗺 School Map</h2>
+  <p>You are exploring the school entrance and grounds.</p>
+  <p>More buildings and neighbourhood areas will be added in the next parts.</p>
+  <button id="mapClose">Close</button>
+ `);
+ $("mapClose").onclick=closeModal;
+});
+
+$("avatarBtn").addEventListener("click",()=>{
+ openModal(`
+  <h2>👤 Avatar</h2>
+  <p>Avatar customisation is being added in the next part.</p>
+  <button id="avatarClose">Close</button>
+ `);
+ $("avatarClose").onclick=closeModal;
+});
+
+$("timetableBtn").addEventListener("click",()=>{
+ const rows=timetable.map(item=>
+  `<tr><td>${item[0]}</td><td>${item[1]}</td></tr>`
+ ).join("");
+
+ openModal(`
+  <h2>🗓 School Timetable</h2>
+  <table style="width:100%;border-collapse:collapse">
+   <tr><th>Time</th><th>Period</th></tr>
+   ${rows}
+  </table>
+  <button id="timeClose">Close</button>
+ `);
+ $("timeClose").onclick=closeModal;
+});
+
+$("chatBtn").addEventListener("click",()=>{
+ openModal(`
+  <h2>💬 School Chat</h2>
+  <p>Local prototype chat will be added in a later part.</p>
+  <button id="chatClose">Close</button>
+ `);
+ $("chatClose").onclick=closeModal;
+});
+
+$("modal").addEventListener("click",e=>{
+ if(e.target===$("modal"))closeModal();
+});
+
+/* PART 2 WILL BE ADDED HERE */
+  
+/* ===== PART 2: SCHOOL CAMPUS ===== */
+
+const roomData = [];
+
+function addRoom(name,x,z,w,d){
+ const halfW=w/2;
+ const halfD=d/2;
+ const wall=0xe9e2d7;
+
+ addFloor(x,z,w,d,0xcbbda9);
+
+ // Side walls
+ addBox(name+" left wall",x-halfW,1.7,z,.25,3.4,d,wall);
+ addBox(name+" right wall",x+halfW,1.7,z,.25,3.4,d,wall);
+
+ // Back wall
+ addBox(name+" back wall",x,1.7,z-halfD,w,3.4,.25,wall);
+
+ // Front wall, with doorway opening
+ addBox(name+" front left",x-halfW/2-1.1,1.7,z+halfD,w/2-1.1,3.4,.25,wall);
+ addBox(name+" front right",x+halfW/2+1.1,1.7,z+halfD,w/2-1.1,3.4,.25,wall);
+
+ // Ceiling
+ addBox(name+" ceiling",x,3.45,z,w,.18,d,0xf4f1eb,false);
+
+ // Windows
+ for(let i=0;i<2;i++){
+  const glass=new THREE.Mesh(
+   new THREE.BoxGeometry(2.3,1.5,.08),
+   new THREE.MeshStandardMaterial({
+    color:0x9eddf4,
+    transparent:true,
+    opacity:.65
+   })
+  );
+  glass.position.set(x-3+i*6,2,z-halfD+.17);
+  scene.add(glass);
+ }
+
+ // Indoor lights
+ const light=new THREE.PointLight(0xffe9c7,1.2,16);
+ light.position.set(x,2.9,z);
+ scene.add(light);
+
+ // Door
+ const door=new THREE.Group();
+ const panel=new THREE.Mesh(
+  new THREE.BoxGeometry(.95,2.3,.14),
+  new THREE.MeshStandardMaterial({color:0x986d48})
+ );
+ panel.position.x=.475;
+ door.add(panel);
+ door.position.set(x-.5,1.15,z+halfD);
+ door.userData.open=false;
+ door.userData.name=name+" door";
+ scene.add(door);
+
+ const handle=new THREE.Mesh(
+  new THREE.SphereGeometry(.07,8,8),
+  new THREE.MeshStandardMaterial({color:0xd6b45d})
+ );
+ handle.position.set(.83,0,.1);
+ door.add(handle);
+
+ objects.push({
+  name,
+  x,
+  z,
+  type:"room",
+  door
+ });
+
+ roomData.push({name,x,z,w,d,door});
+ return {x,z};
+}
+
+function addWindow(x,y,z,w,h){
+ const glass=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,.07),
+  new THREE.MeshStandardMaterial({
+   color:0x9eddf4,
+   transparent:true,
+   opacity:.65
+  })
+ );
+ glass.position.set(x,y,z);
+ scene.add(glass);
+}
+
+function addClassFurniture(x,z,type){
+ // Teacher desk
+ addBox("Teacher desk",x,.8,z-5,2,.15,1,0x805436);
+ addBox("Teacher chair",x,1,z-6,.8,.9,.8,0x7655a8);
+
+ // Whiteboard
+ addBox("Whiteboard",x,2.15,z-7.7,5,1.3,.12,0xffffff,false);
+ objects.push({
+  name:"Whiteboard",
+  x,
+  z:z-7,
+  type:"board"
+ });
+
+ // Student desks
+ for(let r=0;r<3;r++){
+  for(let c=0;c<3;c++){
+   const px=x-3+c*3;
+   const pz=z-1+r*2.8;
+
+   addBox("Student desk",px,.8,pz,1.4,.15,.8,0xb88b5e);
+   addBox("Desk leg",px-.5,.4,pz,.08,.8,.08,0x554333,false);
+   addBox("Desk leg",px+.5,.4,pz,.08,.8,.08,0x554333,false);
+
+   addBox("Student chair",px,.55,pz+1,.75,.12,.7,0x7655a8);
+
+   objects.push({
+    name:"Student desk",
+    x:px,
+    z:pz,
+    type:"desk"
+   });
+  }
+ }
+
+ if(type==="Computer"){
+  for(let r=0;r<2;r++){
+   for(let c=0;c<3;c++){
+    const px=x-3+c*3;
+    const pz=z+1+r*2;
+
+    addBox("Computer desk",px,.8,pz,1.5,.15,.85,0x80684f);
+    addBox("Computer monitor",px,1.35,pz-.2,.75,.65,.12,0x303b50,false);
+    addBox("Computer keyboard",px,1,pz+.15,.7,.05,.25,0x222222,false);
+   }
+  }
+ }
+
+ if(type==="Science"){
+  addBox("Science experiment table",x+5,.8,z,1.5,.15,2,0x839ba8);
+  addBox("Science cabinet",x-5,1,z-2,1,2,.8,0x9baeb9);
+  addBox("Science display",x,2.3,z-7.5,3,1,.1,0xffffff,false);
+ }
+
+ if(type==="Art"){
+  addBox("Art supply shelf",x-5,1,z,1,2,.8,0x9b7654);
+  addBox("Painting display",x+5,1.8,z-7.5,2,1.5,.12,0xe7d8c4,false);
+ }
+}
+
+function addClassroom(name,x,z,type){
+ addRoom(name,x,z,16,16);
+ addClassFurniture(x,z,type);
+}
+
+function addPrincipalOffice(){
+ const x=-23,z=-18;
+ addRoom("Principal's Office",x,z,14,12);
+
+ // Desk
+ addBox("Principal desk",x,.85,z-2,3,.18,1.4,0x805436);
+ addBox("Principal computer",x,1.35,z-2.2,1,.7,.12,0x303b50,false);
+ addBox("Principal chair",x,1,z-3.4,.9,1,.8,0x4d3c65);
+
+ // Visitor chairs
+ for(const px of [-2,2]){
+  addBox("Visitor chair",x+px,.55,z+1,.9,.15,.9,0x7655a8);
+ }
+
+ // Bookshelves
+ for(let i=0;i<4;i++){
+  addBox("Office bookshelf",x-5,1.3,z-4+i*2,.5,2.5,1.3,0x805436);
+ }
+
+ addBox("Principal certificate",x,2.3,z-5.8,2.2,1,.1,0xffffff,false);
+ addBox("Office plant pot",x+5,.4,z+3,.55,.8,.55,0x9a704a,false);
+
+ objects.push({
+  name:"Principal's Office",
+  x,
+  z,
+  type:"principal"
+ });
+}
+
+function addCafeteriaBuilding(){
+ const x=-23,z=3;
+ addRoom("Cafeteria",x,z,16,14);
+
+ // Serving counter
+ addBox("Food serving counter",x,1,z-4,10,1.2,1.2,0xeee7da);
+ addBox("Food display",x,1.75,z-4,8,.25,.8,0xc9e5ed,false);
+
+ // Dining tables and chairs
+ for(let r=0;r<2;r++){
+  for(let c=0;c<2;c++){
+   const px=x-4+c*8;
+   const pz=z+2+r*4;
+
+   addBox("Cafeteria table",px,.8,pz,3,.15,1.5,0xb88b5e);
+
+   for(const side of [-1,1]){
+    addBox("Cafeteria chair",px+side*1.5,.55,pz,.7,.12,.7,0x7655a8);
+   }
+  }
+ }
+
+ objects.push({
+  name:"Cafeteria",
+  x,
+  z,
+  type:"cafeteria"
+ });
+}
+
+function addLibraryBuilding(){
+ const x=-23,z=25;
+ addRoom("Library",x,z,16,14);
+
+ // Bookshelves
+ for(let i=0;i<4;i++){
+  const px=x-6+i*4;
+  addBox("Library bookshelf",px,1.3,z-3,.8,2.5,3.5,0x805436);
+ }
+
+ // Reading tables
+ for(let i=0;i<2;i++){
+  addBox("Reading table",x-3+i*6,.8,z+3,3,.15,1.5,0xb88b5e);
+  addBox("Reading chair",x-3+i*6,.55,z+4,.8,.12,.8,0x7655a8);
+ }
+
+ objects.push({
+  name:"Library",
+  x,
+  z,
+  type:"library"
+ });
+}
+
+function addGymBuilding(){
+ const x=23,z=-18;
+ addRoom("Sports Hall",x,z,24,20);
+
+ // Wooden court floor
+ addFloor(x,z,20,16,0xc58d55);
+
+ // Court boundaries
+ const lineMat=new THREE.MeshStandardMaterial({color:0xffffff});
+ function courtLine(px,pz,w,d){
+  const line=new THREE.Mesh(
+   new THREE.BoxGeometry(w,.035,d),
+   lineMat
+  );
+  line.position.set(px,.08,pz);
+  scene.add(line);
+ }
+ courtLine(x,z-8,20,.08);
+ courtLine(x,z+8,20,.08);
+ courtLine(x-10,z,.08,16);
+ courtLine(x+10,z,.08,16);
+ courtLine(x,z, .08,16);
+
+ // Centre circle
+ const circle=new THREE.Mesh(
+  new THREE.RingGeometry(1.7,1.8,48),
+  lineMat
+ );
+ circle.rotation.x=-Math.PI/2;
+ circle.position.set(x,.09,z);
+ scene.add(circle);
+
+ // Basketball hoops
+ for(const side of [-1,1]){
+  const hx=x+side*8;
+  const hz=z;
+
+  addBox("Basketball pole",hx,2,hz, .18,4,.18,0x555555,false);
+  addBox("Basketball backboard",hx-side*.5,3.5,hz, .15,1.2,1.8,0xffffff,false);
+
+  const rim=new THREE.Mesh(
+   new THREE.TorusGeometry(.55,.055,8,24),
+   new THREE.MeshStandardMaterial({color:0xff742b})
+  );
+  rim.rotation.x=Math.PI/2;
+  rim.position.set(hx-side*1.15,3.1,hz);
+  scene.add(rim);
+
+  objects.push({
+   name:"Basketball hoop",
+   x:hx-side*1.15,
+   z:hz,
+   type:"basketball"
+  });
+ }
+
+ objects.push({
+  name:"Sports Hall",
+  x,
+  z,
+  type:"gym"
+ });
+}
+
+function addReception(){
+ const x=0,z=-37;
+ addRoom("School Reception",x,z,16,12);
+
+ addBox("Reception desk",x,.9,z,5,.2,1.5,0x805436);
+ addBox("Reception computer",x,1.5,z-.2,1,.8,.12,0x303b50,false);
+
+ addBox("Notice board",x,2.1,z-5.7,4,1.4,.12,0xd8c59c,false);
+
+ objects.push({
+  name:"School Reception",
+  x,
+  z,
+  type:"reception"
+ });
+}
+
+function addCorridor(){
+ // Covered connecting corridor
+ addFloor(0,-25,48,5,0xd2c8b7);
+ addBox("Corridor roof",0,3.4,-25,48,.2,5,0xf4f1eb,false);
+
+ addBox("Corridor left wall",-24,1.5,-25,.2,3,5,0xe9e2d7);
+ addBox("Corridor right wall",24,1.5,-25,.2,3,5,0xe9e2d7);
+
+ for(let x=-20;x<=20;x+=8){
+  addBox("Corridor light",x,3.1,-25,1.2,.1,.4,0xffffff,false);
+ }
+}
+
+function buildSchoolCampus(){
+ addCorridor();
+ addReception();
+ addPrincipalOffice();
+ addCafeteriaBuilding();
+ addLibraryBuilding();
+ addGymBuilding();
+
+ // Subject classrooms
+ addClassroom("Mathematics Classroom",0,-5,"Mathematics");
+ addClassroom("Science Laboratory",20,-5,"Science");
+ addClassroom("English Classroom",0,17,"English");
+ addClassroom("Social Studies Classroom",20,17,"Social Studies");
+ addClassroom("Computer Laboratory",40,-5,"Computer");
+ addClassroom("Art Room",40,17,"Art");
+
+ // Main corridor
+ addFloor(10,6,65,5,0xd2c8b7);
+ addBox("Main corridor roof",10,3.5,6,65,.2,5,0xf4f1eb,false);
+
+ // School entrance gate
+ addBox("Entrance gate pillar left",-8,2,-43,.8,4,.8,0xd8d0c5);
+ addBox("Entrance gate pillar right",8,2,-43,.8,4,.8,0xd8d0c5);
+ addBox("Entrance gate sign",0,3.5,-43,12,.8,.3,0x7655a8,false);
+
+ // Decorative landscaping
+ for(const [x,z] of [
+  [-32,-10],[32,-10],[-32,25],[50,25],
+  [-38,5],[50,5],[-12,-45],[12,-45]
+ ]){
+  addTree(x,z);
+ }
+
+ // Outdoor benches
+ for(const x of [-12,12]){
+  addBox("Campus bench seat",x,.55,-45,2,.15,.65,0x9b704b);
+  addBox("Campus bench back",x,1,-45.25,2,.8,.15,0x9b704b,false);
+ }
+}
+
+// Door interaction and proximity
+function updateSchoolDoors(){
+ if(!player)return;
+
+ for(const room of roomData){
+  const distance=Math.hypot(
+   player.position.x-room.x,
+   player.position.z-room.z
+  );
+
+  const shouldOpen=distance<7;
+  const door=room.door;
+
+  if(shouldOpen&&!door.userData.open){
+   door.userData.open=true;
+   door.userData.target=-Math.PI/2;
+  }
+
+  if(!shouldOpen&&door.userData.open){
+   door.userData.open=false;
+   door.userData.target=0;
+  }
+
+  const target=door.userData.target||0;
+  door.rotation.y+=(target-door.rotation.y)*.12;
+ }
+}
+
+// Room interaction menus
+function showPrincipalOffice(){
+ openModal(`
+  <h2>🏫 Principal's Office</h2>
+  <p>Welcome to the principal's office.</p>
+  <button id="principalAnnouncements">School announcements</button>
+  <button id="principalRules">School rules</button>
+  <button id="principalClose">Leave office</button>
+ `);
+
+ $("principalAnnouncements").onclick=()=>{
+  openModal(`
+   <h2>📢 School Announcements</h2>
+   <p>Welcome to School Life RP!</p>
+   <p>Check the noticeboard for upcoming activities.</p>
+   <button id="announcementClose">Close</button>
+  `);
+  $("announcementClose").onclick=showPrincipalOffice;
+ };
+
+ $("principalRules").onclick=()=>{
+  openModal(`
+   <h2>📋 School Rules</h2>
+   <p>Be respectful to students and staff.</p>
+   <p>Follow classroom instructions.</p>
+   <p>Keep the school clean.</p>
+   <button id="rulesClose">Close</button>
+  `);
+  $("rulesClose").onclick=showPrincipalOffice;
+ };
+
+ $("principalClose").onclick=closeModal;
+}
+
+function showCafeteria(){
+ openModal(`
+  <h2>🍽 School Cafeteria</h2>
+  <p>Today's lunch menu</p>
+  <p>🍚 Rice and dal</p>
+  <p>🥕 Vegetable curry</p>
+  <p>🥛 Milk</p>
+  <button id="collectLunch">Collect tray</button>
+  <button id="cafeClose">Close</button>
+ `);
+
+ $("collectLunch").onclick=()=>{
+  toast("You collected your lunch tray!");
+  closeModal();
+ };
+
+ $("cafeClose").onclick=closeModal;
+}
+
+function showLibrary(){
+ openModal(`
+  <h2>📚 School Library</h2>
+  <p>Choose a reading activity.</p>
+  <button id="readScience">Science</button>
+  <button id="readHistory">History</button>
+  <button id="readStories">Story books</button>
+  <button id="libraryClose">Close</button>
+ `);
+
+ $("readScience").onclick=()=>readLibraryBook("Science");
+ $("readHistory").onclick=()=>readLibraryBook("History");
+ $("readStories").onclick=()=>readLibraryBook("Story books");
+ $("libraryClose").onclick=closeModal;
+}
+
+function readLibraryBook(book){
+ openModal(`
+  <h2>📖 ${book}</h2>
+  <p>Welcome to the ${book} reading corner.</p>
+  <p>This is a sample library activity.</p>
+  <button id="backToLibrary">Back</button>
+ `);
+ $("backToLibrary").onclick=showLibrary;
+}
+
+function showRoom(room){
+ openModal(`
+  <h2>🏫 ${escapeHTML(room.name)}</h2>
+  <p>Welcome to ${escapeHTML(room.name)}.</p>
+  <p>This room is part of the school campus.</p>
+  <button id="roomClose">Close</button>
+ `);
+ $("roomClose").onclick=closeModal;
+}
+
+function interactSchool(){
+ if(!nearbyObject){
+  toast("Move closer to a school area first!");
+  return;
+ }
+
+ const obj=nearbyObject;
+
+ if(obj.type==="principal"){
+  showPrincipalOffice();
+ }else if(obj.type==="cafeteria"){
+  showCafeteria();
+ }else if(obj.type==="library"){
+  showLibrary();
+ }else if(obj.type==="gym"||obj.type==="basketball"){
+  showGym();
+ }else if(obj.type==="room"){
+  showRoom(obj);
+ }else if(obj.type==="board"){
+  toast("Whiteboard interaction will be added in the lesson system.");
+ }else if(obj.type==="desk"){
+  toast("You interacted with a desk.");
+ }else if(obj.type==="reception"){
+  toast("Welcome! The school reception is open.");
+ }else{
+  toast("You are exploring "+obj.name+".");
+ }
+}
+
+// Replace the Part 1 world with the full campus
+const originalBuildStarterWorld=buildStarterWorld;
+
+function buildFullSchool(){
+ originalBuildStarterWorld();
+ buildSchoolCampus();
+}
+
+// Hook the full school into the game startup
+const originalInit3D=init3D;
+
+init3D=function(){
+ originalInit3D();
+
+ // Build the full campus after the starter world.
+ buildSchoolCampus();
+};
+
+// Update doors during gameplay
+const originalAnimate=animate;
+
+animate=function(){
+ requestAnimationFrame(animate);
+
+ if(!renderer)return;
+
+ const delta=Math.min(clock.getDelta(),.04);
+
+ if(started){
+  updatePlayer(delta);
+  updateCamera();
+  updateSchoolDoors();
+ }
+
+ renderer.render(scene,camera);
+};
+
+// Override interaction with school-specific interactions
+interact=interactSchool;
+
+/* ===== END PART 2 ===== */
+  
+/* ===== PART 3: SCHOOL LIFE SYSTEMS ===== */
+
+// ---------- SAFE TEXT DISPLAY ----------
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,char=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ }[char]));
+}
+
+// ---------- CUSTOM TEACHER LESSONS ----------
+
+const schoolLessons={
+ Mathematics:{title:"Welcome to Mathematics",content:"Today we will explore numbers and problem solving."},
+ Science:{title:"Welcome to Science",content:"Today we will learn about the world around us."},
+ English:{title:"Welcome to English",content:"Today we will practise reading and writing."},
+ "Social Studies":{title:"Welcome to Social Studies",content:"Today we will explore history and geography."},
+ "Physical Education":{title:"Welcome to Physical Education",content:"Today we will learn about sports and teamwork."},
+ Computer:{title:"Welcome to Computer Studies",content:"Today we will explore computers and technology."},
+ Art:{title:"Welcome to Art",content:"Today we will explore creativity and design."}
+};
+
+function showLessonEditor(){
+ if(role!=="Teacher"){
+  toast("Only teachers can create lessons.");
+  return;
+ }
+
+ const chosenSubject=subject||"Mathematics";
+ const lesson=schoolLessons[chosenSubject]||{
+  title:"",
+  content:""
+ };
+
+ openModal(`
+  <h2>📝 Create a lesson</h2>
+  <p>Subject: ${escapeHTML(chosenSubject)}</p>
+  <label>Lesson title</label>
+  <input id="lessonTitle" maxlength="70"
+   value="${escapeHTML(lesson.title)}"
+   placeholder="Enter lesson title">
+  <label>Lesson content</label>
+  <textarea id="lessonContent" rows="7"
+   placeholder="Write your lesson here...">${escapeHTML(lesson.content)}</textarea>
+  <button id="saveLesson">Save lesson</button>
+  <button id="cancelLesson">Cancel</button>
+ `);
+
+ $("saveLesson").onclick=()=>{
+  const title=$("lessonTitle").value.trim();
+  const content=$("lessonContent").value.trim();
+
+  if(!title||!content){
+   toast("Please enter a title and lesson.");
+   return;
+  }
+
+  schoolLessons[chosenSubject]={title,content};
+  toast("Lesson saved for "+chosenSubject+"!");
+  closeModal();
+ };
+
+ $("cancelLesson").onclick=closeModal;
+}
+
+function showStudentLesson(){
+ const chosenSubject=subject||"Mathematics";
+ const lesson=schoolLessons[chosenSubject];
+
+ openModal(`
+  <h2>📖 ${escapeHTML(chosenSubject)} Lesson</h2>
+  <h3>${escapeHTML(lesson.title)}</h3>
+  <p style="white-space:pre-wrap">${escapeHTML(lesson.content)}</p>
+  <button id="lessonDone">Close lesson</button>
+ `);
+
+ $("lessonDone").onclick=closeModal;
+}
+
+// ---------- CLASSROOM WHITEBOARD ----------
+
+function openClassBoard(){
+ if(role==="Teacher"){
+  openModal(`
+   <h2>🧑‍🏫 Classroom Board</h2>
+   <p>You can write or update your lesson.</p>
+   <button id="writeLesson">Write a lesson</button>
+   <button id="viewLesson">Preview lesson</button>
+   <button id="boardClose">Close</button>
+  `);
+
+  $("writeLesson").onclick=showLessonEditor;
+  $("viewLesson").onclick=showStudentLesson;
+  $("boardClose").onclick=closeModal;
+ }else{
+  showStudentLesson();
+ }
+}
+
+// ---------- PERSONAL LOCKERS ----------
+
+const lockerData={};
+let selectedLocker=null;
+
+function buildLockerArea(){
+ const x=5;
+ const z=34;
+
+ addFloor(x,z,24,8,0xcbbda9);
+
+ for(let row=0;row<2;row++){
+  for(let i=0;i<10;i++){
+   const px=x-10+i*2;
+   const pz=z+(row===0?-1.5:1.5);
+   const lockerId="L"+(row+1)+"-"+(i+1);
+
+   // Locker body
+   addBox("Metal locker body",px,1.35,pz,.95,2.7,.65,0x8296a5);
+
+   // Locker door
+   addBox("Locker door",px,1.35,pz+(row===0?.36:-.36),.82,2.5,.08,0xaab8c2,false);
+
+   // Ventilation slots
+   for(let v=0;v<3;v++){
+    addBox("Locker vent",px,2.15-v*.13,pz+(row===0?.415:-.415),.35,.035,.025,0x566674,false);
+   }
+
+   // Handle
+   addBox("Locker handle",px+.28,1.35,pz+(row===0?.43:-.43),.07,.3,.05,0x424c56,false);
+
+   // Number plate
+   addBox("Locker number plate",px,2.45,pz+(row===0?.43:-.43),.4,.2,.035,0xe8e8e8,false);
+
+   lockerData[lockerId]={
+    owner:null,
+    items:[],
+    open:false
+   };
+
+   objects.push({
+    name:"Locker "+lockerId,
+    x:px,
+    z:pz,
+    type:"locker",
+    lockerId
+   });
+  }
+ }
+
+ objects.push({
+  name:"Locker Area",
+  x,
+  z,
+  type:"lockerarea"
+ });
+}
+
+function showLocker(lockerId){
+ const locker=lockerData[lockerId];
+
+ if(!locker)return;
+
+ if(!locker.owner){
+  locker.owner="Your locker";
+ }
+
+ if(locker.owner!=="Your locker"){
+  toast("This locker belongs to another student.");
+  return;
+ }
+
+ const items=locker.items.length
+  ?locker.items.map(item=>"<li>"+escapeHTML(item)+"</li>").join("")
+  :"<li>No items stored yet.</li>";
+
+ openModal(`
+  <h2>🔐 Locker ${escapeHTML(lockerId)}</h2>
+  <p>Your personal locker.</p>
+  <p><strong>Stored items:</strong></p>
+  <ul>${items}</ul>
+  <button id="storeBook">Store a textbook</button>
+  <button id="storeBag">Store school bag</button>
+  <button id="takeItem">Take an item</button>
+  <button id="lockerClose">Close locker</button>
+ `);
+
+ $("storeBook").onclick=()=>storeLockerItem(lockerId,"Textbook");
+ $("storeBag").onclick=()=>storeLockerItem(lockerId,"School bag");
+
+ $("takeItem").onclick=()=>{
+  if(!locker.items.length){
+   toast("Your locker is empty.");
+   return;
+  }
+
+  locker.items.pop();
+  showLocker(lockerId);
+ };
+
+ $("lockerClose").onclick=closeModal;
+}
+
+function storeLockerItem(lockerId,item){
+ const locker=lockerData[lockerId];
+
+ if(locker.items.includes(item)){
+  toast("That item is already stored.");
+  return;
+ }
+
+ locker.items.push(item);
+ showLocker(lockerId);
+ toast(item+" stored!");
+}
+
+// ---------- AVATAR CUSTOMISATION ----------
+
+const avatarChoices={
+ uniform:"Purple uniform",
+ hair:"Brown hair",
+ accessory:"None"
+};
+
+function showAvatarCustomisation(){
+ openModal(`
+  <h2>🎨 Avatar Customisation</h2>
+  <p>Choose your outfit and style.</p>
+
+  <label>Uniform</label>
+  <select id="avatarUniform">
+   <option>Purple uniform</option>
+   <option>Blue uniform</option>
+   <option>White uniform</option>
+   <option>Sports uniform</option>
+   <option>Teacher outfit</option>
+  </select>
+
+  <label>Hair</label>
+  <select id="avatarHair">
+   <option>Brown hair</option>
+   <option>Black hair</option>
+   <option>Blonde hair</option>
+   <option>Red hair</option>
+  </select>
+
+  <label>Accessory</label>
+  <select id="avatarAccessory">
+   <option>None</option>
+   <option>Glasses</option>
+   <option>Backpack</option>
+   <option>Headband</option>
+  </select>
+
+  <button id="saveAvatar">Save outfit</button>
+  <button id="avatarClose">Close</button>
+ `);
+
+ $("avatarUniform").value=avatarChoices.uniform;
+ $("avatarHair").value=avatarChoices.hair;
+ $("avatarAccessory").value=avatarChoices.accessory;
+
+ $("saveAvatar").onclick=()=>{
+  avatarChoices.uniform=$("avatarUniform").value;
+  avatarChoices.hair=$("avatarHair").value;
+  avatarChoices.accessory=$("avatarAccessory").value;
+
+  toast("Your outfit choices have been saved!");
+  closeModal();
+ };
+
+ $("avatarClose").onclick=closeModal;
+}
+
+// ---------- GYM AND BASKETBALL ----------
+
+let basketballScore=0;
+
+function showGym(){
+ openModal(`
+  <h2>🏀 Sports Hall</h2>
+  <p>Welcome to the school sports hall!</p>
+  <p>Score: ${basketballScore}</p>
+  <button id="gymPractice">Start basketball practice</button>
+  <button id="gymActivities">Other activities</button>
+  <button id="gymClose">Leave gym</button>
+ `);
+
+ $("gymPractice").onclick=()=>{
+  openModal(`
+   <h2>🏀 Basketball Practice</h2>
+   <p>Move around the court and practise your shots.</p>
+   <p>Use the movement controls to explore.</p>
+   <button id="practiceScore">Record practice point</button>
+   <button id="practiceBack">Back</button>
+  `);
+
+  $("practiceScore").onclick=()=>{
+   basketballScore++;
+   toast("Practice point recorded!");
+   showGym();
+  };
+
+  $("practiceBack").onclick=showGym;
+ };
+
+ $("gymActivities").onclick=()=>{
+  openModal(`
+   <h2>🏅 Sports Activities</h2>
+   <p>Choose an activity:</p>
+   <button id="volleyballInfo">Volleyball</button>
+   <button id="badmintonInfo">Badminton</button>
+   <button id="sportsBack">Back</button>
+  `);
+
+  $("volleyballInfo").onclick=()=>toast("Volleyball activity coming next!");
+  $("badmintonInfo").onclick=()=>toast("Badminton activity coming next!");
+  $("sportsBack").onclick=showGym;
+ };
+
+ $("gymClose").onclick=closeModal;
+}
+
+// ---------- SCHOOL EVENTS ----------
+
+const schoolEvents=[
+ "Annual Day",
+ "Sports Day",
+ "Science Fair",
+ "Art Exhibition",
+ "Talent Show",
+ "School Festival",
+ "Quiz Competition",
+ "Graduation Day"
+];
+
+function showSchoolEvents(){
+ openModal(`
+  <h2>🎉 School Events</h2>
+  <p>Upcoming school activities:</p>
+  ${schoolEvents.map((event,index)=>
+   `<p>${index+1}. ${escapeHTML(event)}</p>`
+  ).join("")}
+  <button id="eventClose">Close</button>
+ `);
+
+ $("eventClose").onclick=closeModal;
+}
+
+function addEventNoticeboard(){
+ addBox("School events noticeboard",0,1.8,-35,5,2,.15,0x9a774d,false);
+
+ objects.push({
+  name:"School Events Noticeboard",
+  x:0,
+  z:-35,
+  type:"events"
+ });
+}
+
+// ---------- TEACHER WARNINGS AND DETENTION ----------
+
+const disciplineRecords=[];
+
+function showTeacherDiscipline(){
+ if(role!=="Teacher"){
+  toast("Only teachers can use this panel.");
+  return;
+ }
+
+ openModal(`
+  <h2>📋 Teacher's Discipline Panel</h2>
+  <label>Student name</label>
+  <input id="disciplineStudent" maxlength="30" placeholder="Student name">
+
+  <label>Reason</label>
+  <select id="disciplineReason">
+   <option>Repeated classroom disruption</option>
+   <option>Not following classroom instructions</option>
+   <option>Damaging school property</option>
+   <option>Other classroom concern</option>
+  </select>
+
+  <button id="issueWarning">Issue warning</button>
+  <button id="issueDetention">Assign detention</button>
+  <button id="disciplineHistory">View records</button>
+  <button id="disciplineClose">Close</button>
+ `);
+
+ $("issueWarning").onclick=()=>createDisciplineRecord("Warning");
+ $("issueDetention").onclick=()=>createDisciplineRecord("Detention");
+ $("disciplineHistory").onclick=showDisciplineHistory;
+ $("disciplineClose").onclick=closeModal;
+}
+
+function createDisciplineRecord(type){
+ const student=$("disciplineStudent").value.trim();
+ const reason=$("disciplineReason").value;
+
+ if(!student){
+  toast("Enter a student name first.");
+  return;
+ }
+
+ disciplineRecords.push({
+  student,
+  reason,
+  type,
+  date:new Date().toLocaleString(),
+  completed:false
+ });
+
+ toast(type+" recorded for "+student+".");
+ showTeacherDiscipline();
+}
+
+function showDisciplineHistory(){
+ openModal(`
+  <h2>📚 Discipline Records</h2>
+  ${
+   disciplineRecords.length
+   ?disciplineRecords.map(record=>`
+    <div style="padding:8px;border-bottom:1px solid #ddd">
+     <strong>${escapeHTML(record.student)}</strong>
+     <p>${escapeHTML(record.type)}: ${escapeHTML(record.reason)}</p>
+     <small>${escapeHTML(record.date)}</small>
+    </div>
+   `).join("")
+   :"<p>No records yet.</p>"
+  }
+  <button id="historyBack">Back</button>
+ `);
+
+ $("historyBack").onclick=showTeacherDiscipline;
+}
+
+// ---------- INTERACTION ROUTING ----------
+
+const previousInteractSchool=interactSchool;
+
+interactSchool=function(){
+ if(!nearbyObject){
+  toast("Move closer to something first!");
+  return;
+ }
+
+ const obj=nearbyObject;
+
+ if(obj.type==="board"){
+  openClassBoard();
+ }else if(obj.type==="locker"){
+  showLocker(obj.lockerId);
+ }else if(obj.type==="lockerarea"){
+  toast("Walk up to an individual locker to use it.");
+ }else if(obj.type==="events"){
+  showSchoolEvents();
+ }else{
+  previousInteractSchool();
+ }
+};
+
+// ---------- ADD NEW SCHOOL AREAS ----------
+
+buildLockerArea();
+addEventNoticeboard();
+
+// ---------- CONNECT THE UI BUTTONS ----------
+
+$("avatarBtn").onclick=showAvatarCustomisation;
+
+// Add optional teacher discipline button to the interface
+const disciplineButton=document.createElement("button");
+disciplineButton.textContent="Discipline";
+disciplineButton.id="disciplineBtn";
+disciplineButton.style.cssText=
+ "position:fixed;right:12px;top:110px;z-index:20;padding:9px;border-radius:10px;border:0;background:#7655a8;color:white;";
+
+disciplineButton.onclick=showTeacherDiscipline;
+document.body.appendChild(disciplineButton);
+
+// Hide teacher panel button for students
+function updateDisciplineButton(){
+ disciplineButton.style.display=role==="Teacher"?"block":"none";
+}
+updateDisciplineButton();
+
+/* ===== END PART 3 ===== */
+
+
+
+</script>
+</body>
+</html>
+
