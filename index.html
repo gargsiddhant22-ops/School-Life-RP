@@ -586,5 +586,447 @@ function updateCamera() {
 
   camera.lookAt(target);
 }
+  
+// ========================================
+// PART 3 — GAME FEATURES AND ROLE SELECTION
+// ========================================
+
+const subjects = [
+  "Mathematics",
+  "Science",
+  "English",
+  "Social Studies",
+  "Physical Education",
+  "Computer",
+  "Art"
+];
+
+const timetable = [
+  ["8:00 - 8:45", "Mathematics"],
+  ["8:45 - 9:30", "Science"],
+  ["9:30 - 10:15", "English"],
+  ["10:15 - 10:35", "BREAK"],
+  ["10:35 - 11:20", "Social Studies"],
+  ["11:20 - 12:05", "Computer"],
+  ["12:05 - 12:45", "LUNCH"],
+  ["12:45 - 1:30", "Art"],
+  ["1:30 - 2:15", "Physical Education"]
+];
+
+let lockerStorage = {};
+let schoolRules = {
+  talking: true,
+  phones: false,
+  visitors: true,
+  homework: true
+};
+
+let currentLesson = {
+  title: "Welcome to class!",
+  content: "Your teacher has not written a lesson yet."
+};
+
+// Safely attach events to elements that exist.
+function connectButton(id, callback) {
+  const element = $(id);
+  if (element) element.addEventListener("click", callback);
+}
+
+// ENTER GAME
+
+function enterGame(selectedRole, selectedSubject = "") {
+  if (started) return;
+
+  role = selectedRole;
+  subject = selectedSubject;
+  started = true;
+
+  $("roleScreen").style.display = "none";
+  $("hud").style.display = "block";
+
+  $("roleLabel").textContent =
+    role + (subject ? " - " + subject : "");
+
+  $("status").textContent = "Playing as " + role;
+
+  init3D();
+
+  toast("Welcome to School Life RP!");
+}
+
+connectButton("studentButton", () => {
+  enterGame("Student");
+});
+
+connectButton("teacherButton", () => {
+  $("teacherSubjects").style.display = "block";
+});
+
+connectButton("confirmTeacher", () => {
+  const selected = $("subjectSelect").value;
+
+  if (!selected) {
+    toast("Please choose a subject!");
+    return;
+  }
+
+  if (teacherSlots[selected]) {
+    toast("This subject already has a teacher!");
+    return;
+  }
+
+  teacherSlots[selected] = true;
+  enterGame("Teacher", selected);
+});
+
+// TIMETABLE
+
+function showTimetable() {
+  const rows = timetable.map(item =>
+    `<tr>
+      <td>${item[0]}</td>
+      <td>${item[1]}</td>
+    </tr>`
+  ).join("");
+
+  openModal(`
+    <h2>🗓 School Timetable</h2>
+    <p>Monday to Saturday</p>
+    <table style="width:100%;border-collapse:collapse">
+      <tr>
+        <th>Time</th>
+        <th>Period</th>
+      </tr>
+      ${rows}
+    </table>
+    <button id="closeTimetable">Close</button>
+  `);
+
+  $("closeTimetable").onclick = closeModal;
+}
+
+connectButton("timetableBtn", showTimetable);
+
+// CLASSROOM RULES
+
+function showRules() {
+  openModal(`
+    <h2>📋 Classroom Rules</h2>
+
+    <p>Talking: ${schoolRules.talking ? "Allowed" : "Not allowed"}</p>
+    <p>Phones: ${schoolRules.phones ? "Allowed" : "Not allowed"}</p>
+    <p>Visitors: ${schoolRules.visitors ? "Allowed" : "Not allowed"}</p>
+    <p>Homework: ${schoolRules.homework ? "Required" : "Not required"}</p>
+
+    ${role === "Teacher" ? `
+      <button id="ruleTalking">Change talking rule</button>
+      <button id="rulePhones">Change phone rule</button>
+      <button id="ruleVisitors">Change visitor rule</button>
+      <button id="ruleHomework">Change homework rule</button>
+    ` : ""}
+
+    <button id="closeRules">Close</button>
+  `);
+
+  $("closeRules").onclick = closeModal;
+
+  if (role === "Teacher") {
+    $("ruleTalking").onclick = () => changeRule("talking");
+    $("rulePhones").onclick = () => changeRule("phones");
+    $("ruleVisitors").onclick = () => changeRule("visitors");
+    $("ruleHomework").onclick = () => changeRule("homework");
+  }
+}
+
+function changeRule(rule) {
+  schoolRules[rule] = !schoolRules[rule];
+  showRules();
+}
+
+connectButton("rulesBtn", showRules);
+
+// TEACHER LESSON CREATOR
+
+function showLesson() {
+  if (role === "Teacher") {
+    openModal(`
+      <h2>📚 Create Your Lesson</h2>
+      <p>Subject: ${subject}</p>
+
+      <input
+        id="lessonTitle"
+        placeholder="Lesson title"
+        style="width:100%;padding:10px"
+      >
+
+      <textarea
+        id="lessonContent"
+        placeholder="Write your lesson here..."
+        style="width:100%;height:140px;padding:10px;margin-top:10px"
+      ></textarea>
+
+      <button id="saveLessonButton">Save lesson</button>
+      <button id="closeLessonButton">Close</button>
+    `);
+
+    $("saveLessonButton").onclick = saveLesson;
+    $("closeLessonButton").onclick = closeModal;
+  } else {
+    openModal(`
+      <h2>${currentLesson.title}</h2>
+      <p style="white-space:pre-wrap">${currentLesson.content}</p>
+      <button id="closeStudentLesson">Close</button>
+    `);
+
+    $("closeStudentLesson").onclick = closeModal;
+  }
+}
+
+function saveLesson() {
+  const title = $("lessonTitle").value.trim();
+  const content = $("lessonContent").value.trim();
+
+  if (!title || !content) {
+    toast("Please enter a title and lesson.");
+    return;
+  }
+
+  currentLesson = { title, content };
+
+  toast("Lesson saved!");
+  closeModal();
+}
+
+// PERSONAL LOCKERS
+
+let selectedLocker = "personal-locker";
+
+function showLocker() {
+  if (!lockerStorage[selectedLocker]) {
+    lockerStorage[selectedLocker] = [];
+  }
+
+  openModal(`
+    <h2>🔐 Personal Locker</h2>
+
+    <p>Choose an item to store:</p>
+
+    <button id="storeNotebook">Notebook</button>
+    <button id="storeBook">Book</button>
+    <button id="storePencil">Pencil</button>
+
+    <h3>Stored items</h3>
+
+    <p>
+      ${lockerStorage[selectedLocker].join(", ") || "Your locker is empty."}
+    </p>
+
+    <button id="closeLocker">Close</button>
+  `);
+
+  $("storeNotebook").onclick = () => storeLockerItem("Notebook");
+  $("storeBook").onclick = () => storeLockerItem("Book");
+  $("storePencil").onclick = () => storeLockerItem("Pencil");
+  $("closeLocker").onclick = closeModal;
+}
+
+function storeLockerItem(item) {
+  lockerStorage[selectedLocker].push(item);
+  showLocker();
+}
+
+// OBJECT INTERACTIONS
+
+function interact() {
+  if (!nearbyObject) {
+    toast("Move closer to an object first!");
+    return;
+  }
+
+  const name = String(nearbyObject.name || "").toLowerCase();
+
+  if (name.includes("locker")) {
+    showLocker();
+  } else if (
+    name.includes("board") ||
+    name.includes("whiteboard")
+  ) {
+    showLesson();
+  } else if (name.includes("gym")) {
+    showGym();
+  } else if (name.includes("cafeteria")) {
+    showCafeteria();
+  } else if (name.includes("library")) {
+    showLibrary();
+  } else {
+    toast("You interacted with " + nearbyObject.name + "!");
+  }
+}
+
+connectButton("interactBtn", interact);
+connectButton("interactButton", interact);
+
+// GYM
+
+function showGym() {
+  openModal(`
+    <h2>🏀 School Gym</h2>
+    <p>Welcome to the sports hall!</p>
+    <p>🏀 Basketball</p>
+    <p>🏐 Volleyball</p>
+    <p>🏸 Badminton</p>
+    <p>🏃 Physical Education</p>
+    <button id="closeGym">Close</button>
+  `);
+
+  $("closeGym").onclick = closeModal;
+}
+
+// CAFETERIA
+
+function showCafeteria() {
+  openModal(`
+    <h2>🍽 School Cafeteria</h2>
+
+    <p>Today's lunch:</p>
+    <p>🍚 Rice</p>
+    <p>🥣 Dal</p>
+    <p>🥕 Vegetables</p>
+
+    <button id="collectTray">Collect lunch tray</button>
+    <button id="closeCafe">Close</button>
+  `);
+
+  $("collectTray").onclick = () => {
+    toast("You collected your lunch tray!");
+    closeModal();
+  };
+
+  $("closeCafe").onclick = closeModal;
+}
+
+// LIBRARY
+
+function showLibrary() {
+  openModal(`
+    <h2>📖 School Library</h2>
+
+    <button id="scienceBook">Science book</button>
+    <button id="historyBook">History book</button>
+    <button id="storyBook">Story book</button>
+
+    <button id="closeLibrary">Close</button>
+  `);
+
+  $("scienceBook").onclick = () => readBook("Science");
+  $("historyBook").onclick = () => readBook("History");
+  $("storyBook").onclick = () => readBook("Stories");
+  $("closeLibrary").onclick = closeModal;
+}
+
+function readBook(book) {
+  openModal(`
+    <h2>📖 ${book}</h2>
+    <p>Welcome to the ${book} reading corner!</p>
+    <p>This is a sample book page.</p>
+    <button id="backLibrary">Back to library</button>
+  `);
+
+  $("backLibrary").onclick = showLibrary;
+}
+
+// SCHOOL MAP
+
+function showMap() {
+  openModal(`
+    <h2>🗺 School Map</h2>
+    <p>🏫 Main building</p>
+    <p>📚 Classrooms</p>
+    <p>🏀 Gym</p>
+    <p>🍽 Cafeteria</p>
+    <p>📖 Library</p>
+    <p>🌳 Playground</p>
+    <button id="closeMap">Close</button>
+  `);
+
+  $("closeMap").onclick = closeModal;
+}
+
+// CHAT PANEL
+
+function showChat() {
+  let chatPanel = $("chatPanel");
+
+  if (!chatPanel) {
+    chatPanel = document.createElement("div");
+    chatPanel.id = "chatPanel";
+
+    chatPanel.style.cssText = `
+      position:fixed;
+      right:12px;
+      bottom:12px;
+      width:min(320px,90vw);
+      height:300px;
+      background:white;
+      color:#272238;
+      border-radius:14px;
+      padding:12px;
+      z-index:100;
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+      box-shadow:0 4px 20px #0005;
+    `;
+
+    chatPanel.innerHTML = `
+      <div style="display:flex;justify-content:space-between">
+        <b>School Chat</b>
+        <button id="closeChatPanel">✕</button>
+      </div>
+
+      <div id="messages"
+        style="flex:1;overflow:auto;border:1px solid #ddd;padding:6px">
+      </div>
+
+      <form id="chatForm" style="display:flex;gap:5px">
+        <input id="chatInput"
+          placeholder="Write a message..."
+          style="min-width:0;flex:1;padding:8px">
+        <button type="submit">Send</button>
+      </form>
+    `;
+
+    document.body.appendChild(chatPanel);
+
+    $("closeChatPanel").onclick = () => {
+      chatPanel.style.display = "none";
+    };
+
+    $("chatForm").addEventListener("submit", event => {
+      event.preventDefault();
+
+      const input = $("chatInput");
+      const message = input.value.trim();
+
+      if (!message) return;
+
+      const item = document.createElement("div");
+      item.textContent = role + ": " + message;
+      item.style.padding = "5px";
+      $("messages").appendChild(item);
+
+      input.value = "";
+      $("messages").scrollTop = $("messages").scrollHeight;
+    });
+  } else {
+    chatPanel.style.display =
+      chatPanel.style.display === "none" ? "flex" : "none";
+  }
+}
+
+connectButton("chatBtn", showChat);
+
+// END OF PART 3
+
 </script>
 
