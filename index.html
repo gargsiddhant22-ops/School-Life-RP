@@ -309,4 +309,273 @@ function init3D(){
  window.addEventListener("resize",resizeGame);
  animate();
 }
+ 
+function resizeGame(){
+ if(!camera||!renderer)return;
+ camera.aspect=window.innerWidth/window.innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(window.innerWidth,window.innerHeight);
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ if(!renderer)return;
+ const delta=Math.min(clock.getDelta(),.04);
+ if(started){
+  updatePlayer(delta);
+  updateCamera();
+ }
+ renderer.render(scene,camera);
+}
+
+function collides(x,z){
+ return colliders.some(c=>
+  Math.abs(x-c.x)<c.w/2+.35 &&
+  Math.abs(z-c.z)<c.d/2+.35
+ );
+}
+
+function updatePlayer(delta){
+ let x=moveX,z=moveZ;
+ if(keys["w"]||keys["arrowup"])z-=1;
+ if(keys["s"]||keys["arrowdown"])z+=1;
+ if(keys["a"]||keys["arrowleft"])x-=1;
+ if(keys["d"]||keys["arrowright"])x+=1;
+ const length=Math.hypot(x,z);
+ if(length>1){x/=length;z/=length}
+ const speed=running?7:4;
+ const dx=(x*Math.cos(yaw)+z*Math.sin(yaw))*speed*delta;
+ const dz=(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*delta;
+ const nextX=player.position.x+dx;
+ const nextZ=player.position.z+dz;
+ if(!collides(nextX,player.position.z))player.position.x=nextX;
+ if(!collides(player.position.x,nextZ))player.position.z=nextZ;
+ velocityY-=18*delta;
+ player.position.y+=velocityY*delta;
+ if(player.position.y<=0){
+  player.position.y=0;
+  velocityY=0;
+  grounded=true;
+ }
+ const moving=length>.05;
+ const swing=moving?Math.sin(performance.now()*.012)*.65:0;
+ playerParts.leftArm.rotation.x=swing;
+ playerParts.rightArm.rotation.x=-swing;
+ playerParts.leftLeg.rotation.x=-swing;
+ playerParts.rightLeg.rotation.x=swing;
+ if(moving)player.rotation.y=Math.atan2(dx,dz);
+ findNearbyObject();
+}
+
+function updateCamera(){
+ const target=new THREE.Vector3(player.position.x,player.position.y+1.4,player.position.z);
+ const horizontal=Math.cos(pitch)*cameraDistance;
+ const vertical=Math.sin(pitch)*cameraDistance;
+ camera.position.set(
+  target.x+Math.sin(yaw)*horizontal,
+  target.y+vertical,
+  target.z+Math.cos(yaw)*horizontal
+ );
+ camera.lookAt(target);
+}
+
+function findNearbyObject(){
+ nearbyObject=null;
+ if(!player)return;
+ let closest=3.5;
+ for(const obj of objects){
+  const distance=Math.hypot(player.position.x-obj.x,player.position.z-obj.z);
+  if(distance<closest){
+   closest=distance;
+   nearbyObject=obj;
+  }
+ }
+ $("locationLabel").textContent=nearbyObject?nearbyObject.name:"School grounds";
+}
+
+function enterGame(selectedRole,selectedSubject=""){
+ if(started)return;
+ role=selectedRole;
+ subject=selectedSubject;
+ started=true;
+ $("roleScreen").style.display="none";
+ $("hud").style.display="block";
+ $("roleLabel").textContent=role+(subject?" - "+subject:"");
+ $("status").textContent="Playing as "+role;
+ init3D();
+ toast("Welcome to School Life RP!");
+}
+
+$("studentButton").addEventListener("click",()=>enterGame("Student"));
+
+$("teacherButton").addEventListener("click",()=>{
+ $("teacherSubjects").style.display="block";
+});
+
+$("confirmTeacher").addEventListener("click",()=>{
+ const selected=$("subjectSelect").value;
+ if(!selected){toast("Please choose a subject!");return}
+ if(teacherSlots[selected]){
+  toast("This subject already has a teacher in this session!");
+  return;
+ }
+ teacherSlots[selected]=true;
+ enterGame("Teacher",selected);
+});
+
+function showTimetable(){
+ const rows=timetable.map(item=>`<tr><td>${item[0]}</td><td>${item[1]}</td></tr>`).join("");
+ openModal(`
+  <h2>🗓 School Timetable</h2>
+  <p>Monday to Saturday</p>
+  <table style="width:100%;border-collapse:collapse">
+   <tr><th>Time</th><th>Period</th></tr>
+   ${rows}
+  </table>
+  <button id="closeTimetable">Close</button>
+ `);
+ $("closeTimetable").onclick=closeModal;
+}
+$("timetableBtn").addEventListener("click",showTimetable);
+
+function showRules(){
+ openModal(`
+  <h2>📋 Classroom Rules</h2>
+  <p>Talking: ${schoolRules.talking?"Allowed":"Not allowed"}</p>
+  <p>Phones: ${schoolRules.phones?"Allowed":"Not allowed"}</p>
+  <p>Visitors: ${schoolRules.visitors?"Allowed":"Not allowed"}</p>
+  <p>Homework: ${schoolRules.homework?"Required":"Not required"}</p>
+  ${role==="Teacher"?`
+   <button id="ruleTalking">Change talking</button>
+   <button id="rulePhones">Change phones</button>
+   <button id="ruleVisitors">Change visitors</button>
+   <button id="ruleHomework">Change homework</button>
+  `:""}
+  <button id="closeRules">Close</button>
+ `);
+ $("closeRules").onclick=closeModal;
+ if(role==="Teacher"){
+  $("ruleTalking").onclick=()=>changeRule("talking");
+  $("rulePhones").onclick=()=>changeRule("phones");
+  $("ruleVisitors").onclick=()=>changeRule("visitors");
+  $("ruleHomework").onclick=()=>changeRule("homework");
+ }
+}
+
+function changeRule(rule){
+ schoolRules[rule]=!schoolRules[rule];
+ showRules();
+}
+$("rulesBtn").addEventListener("click",showRules);
+
+function showLesson(){
+ if(role==="Teacher"){
+  openModal(`
+   <h2>📚 Create Your Lesson</h2>
+   <p>Subject: ${escapeHTML(subject)}</p>
+   <input id="lessonTitle" placeholder="Lesson title" style="width:100%;padding:10px">
+   <textarea id="lessonContent" placeholder="Write your lesson here..." style="width:100%;height:140px;padding:10px;margin-top:10px"></textarea>
+   <button id="saveLessonButton">Save lesson</button>
+   <button id="closeLessonButton">Close</button>
+  `);
+  $("saveLessonButton").onclick=saveLesson;
+  $("closeLessonButton").onclick=closeModal;
+ }else{
+  openModal(`
+   <h2>${escapeHTML(currentLesson.title)}</h2>
+   <p style="white-space:pre-wrap">${escapeHTML(currentLesson.content)}</p>
+   <button id="closeStudentLesson">Close</button>
+  `);
+  $("closeStudentLesson").onclick=closeModal;
+ }
+}
+
+function saveLesson(){
+ const title=$("lessonTitle").value.trim();
+ const content=$("lessonContent").value.trim();
+ if(!title||!content){toast("Please enter a title and lesson.");return}
+ currentLesson={title,content};
+ toast("Lesson saved!");
+ closeModal();
+}
+
+let selectedLocker="personal-locker";
+
+function showLocker(){
+ if(!lockerStorage[selectedLocker])lockerStorage[selectedLocker]=[];
+ openModal(`
+  <h2>🔐 Personal Locker</h2>
+  <p>Choose an item to store:</p>
+  <button id="storeNotebook">Notebook</button>
+  <button id="storeBook">Book</button>
+  <button id="storePencil">Pencil</button>
+  <h3>Stored items</h3>
+  <p>${lockerStorage[selectedLocker].map(escapeHTML).join(", ")||"Your locker is empty."}</p>
+  <button id="closeLocker">Close</button>
+ `);
+ $("storeNotebook").onclick=()=>storeLockerItem("Notebook");
+ $("storeBook").onclick=()=>storeLockerItem("Book");
+ $("storePencil").onclick=()=>storeLockerItem("Pencil");
+ $("closeLocker").onclick=closeModal;
+}
+
+function storeLockerItem(item){
+ lockerStorage[selectedLocker].push(item);
+ showLocker();
+}
+
+function showCafeteria(){
+ openModal(`
+  <h2>🍽 School Cafeteria</h2>
+  <p>Today's lunch:</p>
+  <p>🍚 Rice</p>
+  <p>🥣 Dal</p>
+  <p>🥕 Vegetables</p>
+  <button id="collectTray">Collect lunch tray</button>
+  <button id="closeCafe">Close</button>
+ `);
+ $("collectTray").onclick=()=>{
+  toast("You collected your lunch tray!");
+  closeModal();
+ };
+ $("closeCafe").onclick=closeModal;
+}
+
+function showGym(){
+ openModal(`
+  <h2>🏀 School Gym</h2>
+  <p>Welcome to the sports hall!</p>
+  <p>🏀 Basketball</p>
+  <p>🏐 Volleyball</p>
+  <p>🏸 Badminton</p>
+  <p>🏃 Physical Education</p>
+  <button id="closeGym">Close</button>
+ `);
+ $("closeGym").onclick=closeModal;
+}
+
+function showLibrary(){
+ openModal(`
+  <h2>📖 School Library</h2>
+  <button id="scienceBook">Science book</button>
+  <button id="historyBook">History book</button>
+  <button id="storyBook">Story book</button>
+  <button id="closeLibrary">Close</button>
+ `);
+ $("scienceBook").onclick=()=>readBook("Science");
+ $("historyBook").onclick=()=>readBook("History");
+ $("storyBook").onclick=()=>readBook("Stories");
+ $("closeLibrary").onclick=closeModal;
+}
+
+function readBook(book){
+ openModal(`
+  <h2>📖 ${escapeHTML(book)}</h2>
+  <p>Welcome to the ${escapeHTML(book)} reading corner!</p>
+  <p>This is a sample book page.</p>
+  <button id="backLibrary">Back to library</button>
+ `);
+ $("backLibrary").onclick=showLibrary;
+}
+
 
